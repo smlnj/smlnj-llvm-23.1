@@ -2521,6 +2521,10 @@ void AArch64FrameLowering::determineCalleeSaves(MachineFunction &MF,
   // prologue/epilogue.
   if (MF.getFunction().getCallingConv() == CallingConv::GHC)
     return;
+  // All calls are tail calls in JWA calling conv, and functions have no
+  // prologue/epilogue.
+  if (MF.getFunction().getCallingConv() == CallingConv::JWA)
+    return;
 
   const AArch64Subtarget &Subtarget = MF.getSubtarget<AArch64Subtarget>();
 

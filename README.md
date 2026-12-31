@@ -13,24 +13,9 @@ There are three directories in this repository that are from the [LLVM 21.1.7 so
 distribution](https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.8/llvm-project-23.1.8.src.tar.xz):
 
 1. `cmake` &mdash; shared CMake modules used by the **LLVM** project
-2. `llvm` &mdash; the core code generation libraries
-3. `third-party` &mdash; third-party dependencies used in various components of **LLVM**
-
-### Removed components
-
-To reduce the size of the repository, we have removed the following unused (by SML/NJ)
-components from the **LLVM** source trees:
-
-* `llvm/benchmarks`
-* `llvm/bindings`
-* `llvm/examples`
-* `llvm/test`
-* `llvm/unittests`
-* `third-party/benchmark`
-* `third-party/boost-math`
-* `third-party/unittest`
-* `third-party/update_benchmark.sh`
-* `third-party/update_boost_math.sh`
+2. `libc` &mdash; LLVM's C library
+3. `llvm` &mdash; the core code generation libraries
+4. `third-party` &mdash; third-party dependencies used in various components of **LLVM**
 
 ## The Jump-with-Arguments Calling Convention
 
@@ -58,24 +43,17 @@ The important properties of the JWA runtime model are
 * `build-llvm.sh` &mdash; shell script for configuring and building the LLVM tools
   and libraries.
 
-* `cfgc` &mdash; source code for a tool that compiles the **SML/NJ** CFG IR pickles
-  to target code.  This tool is used to debug the **SML/NJ** backend; it is not
-  part of the code generation pipeline.
-
-* `cfgc/LICENSE` &mdash; the license for the code in the `cfgc` sub-directory.
-
 * `cmake` &mdash; **LLVM**'s common CMake modules; see `cmake/README.rst` for details.
 
-* `llvm` &mdash; the main **LLVM** source directory.
+* `libc` &mdash; LLVM's C library (necessary for the build)
 
-* `llvm/CMakePresets.json` &mdash; CMake presets that customize the configuration and
-  build process.  This file is **not** part of the standard LLVM sources.
+* `llvm` &mdash; the main **LLVM** source directory.
 
 * `llvm/LICENSE.TXT` &mdash; the **LLVM** source code license, which covers the code in the
   `cmake` and `llvm` sub-directories.
 
 * `LLVM-VERSION` &mdash; specifies the version of **LLVM** that this source tree is
-  derived from (which is 21.1.7).
+  derived from (which is 23.1.8).
 
 * `third-party` &mdash; third-party dependencies used in various components of **LLVM**.
   We only need the `siphash` header file from this tree, so the other components have
@@ -124,30 +102,37 @@ changes to integrate with our use of CMake.
 
 ### Pruned Sources
 
-As described above, we removed the following subdirectories from
-the **LLVM** source tree.
+As discussed above, this repository only contains a subset of the components
+found in the **LLVM** source distribution.  To further reduce the size of the
+repository, we have removed the following unused (by SML/NJ) subdirectories:
 
-``` bash
-rm -rf benchmarks bindings examples test unittests
-```
+* `llvm/benchmarks`
+* `llvm/bindings`
+* `llvm/examples`
+* `llvm/test`
+* `llvm/unittests`
+* `third-party/benchmark`
+* `third-party/boost-math`
+* `third-party/unittest`
+* `third-party/update_benchmark.sh`
+* `third-party/update_boost_math.sh`
 
 ### CMake Changes
 
 The **LLVM** project has many tools and components that we do not use
 (*e.g.*, the components that we prune from the source).   Therefore, we
-need to specify a large number of CMake variables to disable
-these components.  We add the file `src/CMakePresets.json` and use CMake's
-`--presets` option to simplify the configuration of the system.
+specify a large number of CMake variables in the top-level `CMakeLists.txt`
+file to disable these components.
 
 ## Patching LLVM
 
 **LLVM** needs to be modified to support the **JWA** calling convention
 that we use.  The modifications are fairly simple, and are
-described for **LLVM** 21.1.x below, where `$LLVM` denotes the root of
+described for **LLVM** 23.1.x below, where `$LLVM` denotes the root of
 the **LLVM** source tree.  The patch is organized into general changes to
 add JWA as a calling convention and target-specific changes to support the
-calling convention on specific targets.  We currently have patches to support the 64-bit
-X86 and Arm targets.
+calling convention on specific targets.  We currently have patches to support
+the 64-bit X86 and Arm targets.
 
 There is some documentation about how to specify calling conventions in
 ["Writing an LLVM Backend."](https://llvm.org/docs/WritingAnLLVMBackend.html)
@@ -173,6 +158,7 @@ the patches are described below.
 * `$LLVM/lib/Target/AArch64/AArch64RegisterInfo.cpp`
 * `$LLVM/lib/Target/AArch64/AArch64ISelLowering.cpp`
 * `$LLVM/lib/Target/AArch64/AArch64FrameLowering.cpp`
+* `$LLVM/lib/Target/AArch64/AArch64PrologueEpilogue.cpp`
 
 ### `CallingConv.h`
 
@@ -475,10 +461,10 @@ add the following function prototypes:
 ``` c++
 bool CC_AArch64_JWA(unsigned ValNo, MVT ValVT, MVT LocVT,
                     CCValAssign::LocInfo LocInfo, ISD::ArgFlagsTy ArgFlags,
-                    CCState &State);
+                    Type *OrigTy, CCState &State);
 bool RetCC_AArch64_JWA(unsigned ValNo, MVT ValVT, MVT LocVT,
                          CCValAssign::LocInfo LocInfo, ISD::ArgFlagsTy ArgFlags,
-                         CCState &State);
+                         Type *OrigTy, CCState &State);
 ```
 
 #### `AArch64FastISel.cpp`
@@ -500,9 +486,9 @@ And in the function `AArch64FastISel::selectRet`, replace the statement
 with
 ``` c++
     if (CC == CallingConv::JWA) {
-        CCInfo.AnalyzeReturn(Outs, RetCC_AArch64_JWA);
+      CCInfo.AnalyzeReturn(Outs, RetCC_AArch64_JWA);
     } else {
-        CCInfo.AnalyzeReturn(Outs, RetCC_AArch64_AAPCS);
+      CCInfo.AnalyzeReturn(Outs, RetCC_AArch64_AAPCS);
     }
 ```
 
@@ -515,13 +501,10 @@ In the method `AArch64RegisterInfo::getCalleeSavedRegs`,
 add the following test following the similar code for the `GHC` convention.
 
 ``` c++
-  if (MF->getFunction().getCallingConv() == CallingConv::JWA)
+  case CallingConv::JWA:
     // no callee-saves for JWA
     return CSR_AArch64_NoRegs_SaveList;
 ```
-
-**NOTE**: it might be better to merge the `GHC` and `JWA` cases into a single
-conditional.
 
 In `AArch64RegisterInfo::getCallPreservedMask` method, change the `GHC` test to
 the following statement:
@@ -574,10 +557,14 @@ In `$LLVM/lib/Target/AArch64/AArch64FrameLowering.cpp`, we add the following sta
     return;
 ```
 
-in three places (following the similar code for the `GHC` calling convention):
+in method `AArch64FrameLowering::determineCalleeSaves` (following the similar code
+for the `GHC` calling convention):
 
-* in method `AArch64FrameLowering::emitPrologue`
+#### `AArch64PrologueEpilogue.cpp`
 
-* in method `AArch64FrameLowering::emitEpilogue`
+We also add the above conditional to
+`$LLVM/lib/Target/AArch64/AArch64PrologueEpilogue.cpp` in two places:
 
-* in method `AArch64FrameLowering::determineCalleeSaves`
+* in method `AArch64PrologueEmitter::emitPrologue`
+
+* in method `AArch64EpilogueEmitter::emitEpilogue`

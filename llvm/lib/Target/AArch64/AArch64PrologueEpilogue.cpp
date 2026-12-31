@@ -686,6 +686,10 @@ void AArch64PrologueEmitter::emitPrologue() {
   // prologue/epilogue.
   if (MF.getFunction().getCallingConv() == CallingConv::GHC)
     return;
+  // All calls are tail calls in JWA calling conv, and functions have no
+  // prologue/epilogue.
+  if (MF.getFunction().getCallingConv() == CallingConv::JWA)
+    return;
 
   // Set tagged base pointer to the requested stack slot. Ideally it should
   // match SP value after prologue.
@@ -1365,6 +1369,10 @@ void AArch64EpilogueEmitter::emitEpilogue() {
   // All calls are tail calls in GHC calling conv, and functions have no
   // prologue/epilogue.
   if (MF.getFunction().getCallingConv() == CallingConv::GHC)
+    return;
+  // All calls are tail calls in JWA calling conv, and functions have no
+  // prologue/epilogue.
+  if (MF.getFunction().getCallingConv() == CallingConv::JWA)
     return;
 
   // How much of the stack used by incoming arguments this function is expected
